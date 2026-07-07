@@ -1,0 +1,8 @@
+/target/
+/.runtime-test/
+/.superpowers/
+*.pdb
+*.ilk
+*.obj
+*.res
+*.tmp
