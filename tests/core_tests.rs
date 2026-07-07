@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use drink_tips::assets::{app_icon_ico, select_icon_image};
 use drink_tips::config::{load_or_create_config, AppConfig};
+use drink_tips::popup_model::{popup_layout, PopupMotion, RectI, FLOAT_TIMER_MS};
 use drink_tips::scheduler::{ReminderKind, ReminderTimers};
 
 #[test]
@@ -116,4 +117,30 @@ fn app_icon_exposes_a_runtime_icon_image() {
     let image = select_icon_image(app_icon_ico(), 32).unwrap();
 
     assert!(image.starts_with(&[137, 80, 78, 71]));
+}
+
+#[test]
+fn popup_motion_uses_a_smoother_timer_interval() {
+    assert!(FLOAT_TIMER_MS <= 16);
+}
+
+#[test]
+fn popup_motion_pauses_while_pointer_is_inside_window() {
+    let work = RectI::new(0, 0, 800, 600);
+    let mut motion = PopupMotion::new(100, 100, 320, 160, 4);
+
+    let pos = motion.advance(work, FLOAT_TIMER_MS, Some((120, 120)));
+
+    assert_eq!(pos, (100, 100));
+}
+
+#[test]
+fn popup_layout_has_equal_side_margins_and_button_stays_inside_client_area() {
+    let layout = popup_layout(300, 112);
+
+    assert_eq!(layout.message.left, 20);
+    assert_eq!(300 - layout.message.right, 20);
+    assert!(layout.button.bottom <= 112 - 16);
+    assert!(layout.button.left >= 20);
+    assert!(layout.button.right <= 300 - 20);
 }

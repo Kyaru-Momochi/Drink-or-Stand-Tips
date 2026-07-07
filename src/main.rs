@@ -9,6 +9,7 @@ use std::time::Instant;
 
 use drink_tips::assets::{app_icon_ico, select_icon_image};
 use drink_tips::config::{load_or_create_config, save_config, AppConfig};
+use drink_tips::popup_model::{popup_layout, PopupMotion, RectI, FLOAT_TIMER_MS};
 use drink_tips::scheduler::{ReminderKind, ReminderTimers};
 use windows_sys::Win32::Foundation::{
     GetLastError, ERROR_ALREADY_EXISTS, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
@@ -25,11 +26,11 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconFromResourceEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
-    DestroyMenu, DestroyWindow, DispatchMessageW, FindWindowW, GetDlgItem, GetMessageW,
-    GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
-    LoadCursorW, LoadIconW, MessageBoxW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassW,
-    SendMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    SystemParametersInfoW, TrackPopupMenu, TranslateMessage, BM_GETCHECK, BM_SETCHECK,
+    DestroyMenu, DestroyWindow, DispatchMessageW, FindWindowW, GetClientRect, GetCursorPos,
+    GetDlgItem, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, GetWindowTextLengthW,
+    GetWindowTextW, LoadCursorW, LoadIconW, MessageBoxW, MoveWindow, PostMessageW, PostQuitMessage,
+    RegisterClassW, SendMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, SystemParametersInfoW, TrackPopupMenu, TranslateMessage, BM_GETCHECK, BM_SETCHECK,
     CREATESTRUCTW, CW_USEDEFAULT, GWLP_USERDATA, HMENU, HWND_TOPMOST, IDC_ARROW, IDI_APPLICATION,
     LR_DEFAULTCOLOR, MB_ICONERROR, MB_ICONINFORMATION, MB_OK, MF_STRING, MSG, SM_CXSCREEN,
     SM_CYSCREEN, SPI_GETWORKAREA, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_SHOWNORMAL, TPM_BOTTOMALIGN,
@@ -84,8 +85,7 @@ struct AppState {
 struct PopupData {
     kind: ReminderKind,
     message: String,
-    dx: i32,
-    dy: i32,
+    motion: PopupMotion,
     width: i32,
     height: i32,
     reset_timer_on_close: bool,
@@ -314,8 +314,7 @@ unsafe fn show_popup(kind: ReminderKind, manual: bool) {
     let data = Box::new(PopupData {
         kind,
         message,
-        dx: speed,
-        dy: speed,
+        motion: PopupMotion::new(x, y, width, height, speed),
         width,
         height,
         reset_timer_on_close: !manual,
@@ -367,17 +366,27 @@ unsafe extern "system" fn popup_wnd_proc(
         }
         WM_CREATE => {
             let data = popup_data(hwnd);
-            create_label(hwnd, 20, 25, data.width - 40, 38, &data.message);
+            let mut client: RECT = zeroed();
+            GetClientRect(hwnd, &mut client);
+            let layout = popup_layout(client.right - client.left, client.bottom - client.top);
+            create_label(
+                hwnd,
+                layout.message.left,
+                layout.message.top,
+                layout.message.width(),
+                layout.message.height(),
+                &data.message,
+            );
             create_button(
                 hwnd,
                 IDC_CLOSE_POPUP,
-                100,
-                data.height - 58,
-                data.width - 200,
-                30,
+                layout.button.left,
+                layout.button.top,
+                layout.button.width(),
+                layout.button.height(),
                 "我知道了",
             );
-            SetTimer(hwnd, TIMER_FLOAT, 50, None);
+            SetTimer(hwnd, TIMER_FLOAT, FLOAT_TIMER_MS, None);
             0
         }
         WM_COMMAND => {
@@ -417,20 +426,18 @@ unsafe extern "system" fn popup_wnd_proc(
 
 unsafe fn float_popup(hwnd: HWND) {
     let data = popup_data(hwnd);
-    let mut rect: RECT = zeroed();
-    GetWindowRect(hwnd, &mut rect);
     let work = work_area();
-
-    let mut x = rect.left + data.dx;
-    let mut y = rect.top + data.dy;
-    if x <= work.left || x + data.width >= work.right {
-        data.dx = -data.dx;
-        x = (rect.left + data.dx).clamp(work.left, work.right - data.width);
-    }
-    if y <= work.top || y + data.height >= work.bottom {
-        data.dy = -data.dy;
-        y = (rect.top + data.dy).clamp(work.top, work.bottom - data.height);
-    }
+    let mut point = POINT { x: 0, y: 0 };
+    let pointer = if GetCursorPos(&mut point) != 0 {
+        Some((point.x, point.y))
+    } else {
+        None
+    };
+    let (x, y) = data.motion.advance(
+        RectI::new(work.left, work.top, work.right, work.bottom),
+        FLOAT_TIMER_MS,
+        pointer,
+    );
 
     MoveWindow(hwnd, x, y, data.width, data.height, 1);
 }
